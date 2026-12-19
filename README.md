@@ -1,0 +1,48 @@
+<div align="center">
+  <img src="docs/ciyu.png" width="116" alt="词屿的音符与海浪图标">
+  <h1>词屿 · Ciyu</h1>
+  <p>在 Android 上整理本地音乐，给每一句歌词校准时间。</p>
+  <p><a href="https://github.com/qiu9011/Ciyu/releases">下载安装包</a> · <a href="插件与播放器.md">插件与播放器接入</a> · <a href="examples/Ciyu-Demo.js">离线示例插件</a></p>
+</div>
+
+## 从一首歌开始
+
+1. 在曲库中选择音频文件、目录，或授权扫描本机音乐。支持 Android 12 及以上的 arm64-v8a 和 x86_64 设备。
+2. 打开歌曲，用「歌手 - 歌名」搜索。可从不同来源分别选择标签、歌词和封面，核对勾选内容后应用。
+3. 切到「歌词」，边听边打点。可以修改时间戳、平移一句或整首、校准逐字时间，也可以导入导出 LRC。原文、译文和音译共用行时间。
+4. 点「保存」检查改动。首次试用建议另存副本，重要曲库请单独备份。写入前会比对原件和测试副本，写入后再回读。如果意外中断，可到设置中检查有无暂存的原件。
+
+## 功能
+
+- **批量整理**　长按多选，预览后逐首确认。支持补全空缺字段、按模板重命名与重复项检查。重命名只修改音频文件名。
+- **响度**　测量整曲或专辑响度，写入 ReplayGain，或导出调整音量的 WAV 至 `Music/词屿/`。播放器需要支持 ReplayGain 才会应用增益标签。
+- **搜索源**　内置 QQ 音乐、网易云音乐、酷狗、酷我、Apple Music、LRCLIB、lrc.red、Spotify、AMLL。不同来源提供的字段各异，可在设置中开关和检测。第三方服务可能因地区、限流或接口变化不可用。
+- **插件**　在「设置 → 外部插件」导入 JS、单插件 ZIP 或合集。运行时为 [QuickJS-ng](https://github.com/quickjs-ng/quickjs)。导入后默认关闭，支持配置和移除。
+- **外部编辑**　支持 Android 的 EDIT、VIEW 和 Lyrico 风格的 EDIT_TAG 请求。使用 `io.github.qiu9011.ciyu`，可与旧包并存，应用设置、已安装插件和授权互不共享。椒盐音乐 12.9.0 的固定入口无法直接调起新包，详见[播放器说明](插件与播放器.md)。
+
+## 数据与权限
+
+可仅通过系统文件选择器操作歌曲。音频读取权限用于扫描媒体库，所有文件访问权限为可选项。写入其他应用的歌曲时系统可能另行询问。诊断记录保存在本机。
+
+搜索和批量补全会把查询词发送给启用的来源。插件可以联网并读取你为它填写的配置，请只使用可信插件。来源筛选只改变显示范围。Wi-Fi 直连和备用解析默认关闭，启用 Wi-Fi 直连会绕开 VPN 和系统代理。Spotify 官方搜索需自行配置 Client ID，回调地址为 `http://127.0.0.1:43781/callback`，使用 PKCE。请勿将账号、令牌或私有插件提交到仓库。
+
+## 构建与测试
+
+准备 JDK 21、Android SDK 37.1，配置 ANDROID_HOME 或本地 local.properties。Windows PowerShell 下运行
+
+```powershell
+.\gradlew.bat testDebugUnitTest assembleDebug
+.\gradlew.bat assembleRelease
+```
+
+Release 默认输出未签名 APK。项目包含两种 ABI 的运行时库和 [JNI 实现](native/engine.c)。重建使用 NDK r28c 和 PowerShell 7，运行 `./native/build.ps1 -Ndk <NDK目录>`，脚本会下载并核对 QuickJS-ng 0.18.0 官方源码包。
+
+设备测试在 `app/src/androidTest`。给 debug 包的私有目录 `files/fixture/` 放入 `examples/Ciyu-Demo.js`，可以附加 Lyrico 合集并命名为 `plugins.zip`。安装 debug 和 AndroidTest APK 后运行
+
+```sh
+adb shell am instrument -w -e plugins true io.github.qiu9011.ciyu.debug.test/io.github.qiu9011.ciyu.DeviceCheck
+```
+
+## 开源许可
+
+词屿的原创代码和图标采用 [Apache-2.0](LICENSE)。音频读写使用 [Kyant0 的 Android 绑定](https://github.com/Kyant0/taglib/tree/1.0.6) 与 [TagLib](https://github.com/taglib/taglib)。插件接口参考 [Lyrico-Plugins](https://github.com/Replica0110/Lyrico-Plugins)，APK 不预装第三方脚本。各依赖、插件和在线资源的权利归各自权利人。见 [第三方许可说明](app/src/main/assets/NOTICE.txt)。

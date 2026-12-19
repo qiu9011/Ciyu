@@ -1,0 +1,1 @@
+-keep class io.github.qiu9011.ciyu.search.PluginEngine { *; }

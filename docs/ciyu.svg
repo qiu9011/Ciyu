@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="512" height="512"><defs>
+<linearGradient gradientUnits="userSpaceOnUse" id="sky" x1="26" y1="19" x2="75" y2="89"><stop stop-color="#102958"/><stop offset=".5" stop-color="#0D5278"/><stop offset="1" stop-color="#0C9F99"/></linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="tide" x1="46" y1="53" x2="56" y2="88"><stop stop-color="#75F5D5"/><stop offset=".5" stop-color="#11BDB9"/><stop offset="1" stop-color="#086195"/></linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="swell" x1="54" y1="59" x2="60" y2="89"><stop stop-color="#54E6D5"/><stop offset=".5" stop-color="#1298BC"/><stop offset="1" stop-color="#11417A"/></linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="deep" x1="54" y1="64" x2="57" y2="90"><stop stop-color="#147DB1"/><stop offset=".5" stop-color="#085287"/><stop offset="1" stop-color="#142F63"/></linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="sun" x1="36" y1="36" x2="41" y2="51"><stop stop-color="#FFF4AE"/><stop offset=".5" stop-color="#FFD681"/><stop offset="1" stop-color="#FFAB5B"/></linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="note" x1="43" y1="33" x2="61" y2="73"><stop stop-color="#FFFFFF"/><stop offset=".5" stop-color="#F1FFFB"/><stop offset="1" stop-color="#A1F7DE"/></linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="flag" x1="55" y1="41" x2="71" y2="49"><stop stop-color="#6DE6D4"/><stop offset=".5" stop-color="#26CFC2"/><stop offset="1" stop-color="#39AFC1"/></linearGradient>
+<clipPath id="clip"><rect x="18" y="18" width="72" height="72" rx="18"/></clipPath></defs>
+<g clip-path="url(#clip)">
+<path d="M0,0H108V108H0Z" fill="url(#sky)"/>
+<path d="M0,47C14,47 17,58 34,58C52,58 60,44 80,54C94,61 96,59 108,56V108H0Z" fill="url(#tide)"/>
+<path d="M0,51C24,49 34,73 59,61C79,51 90,63 108,65V108H0Z" fill="url(#swell)"/>
+<path d="M0,66C27,55 41,86 70,68C88,57 96,60 108,62V108H0Z" fill="url(#deep)"/>
+<path d="M31.7,43a6.7,6.7 0 1,1 13.4,0a6.7,6.7 0 1,1 -13.4,0Z" fill="url(#sun)"/>
+<path d="M73,46.800000000000004q0,2.8 2.8,2.8q-2.8,0 -2.8,2.8q0,-2.8 -2.8,-2.8q2.8,0 2.8,-2.8Z" fill="#BDF8EE"/>
+<path d="M44,28.9q0,2.1 2.1,2.1q-2.1,0 -2.1,2.1q0,-2.1 -2.1,-2.1q2.1,0 2.1,-2.1Z" fill="#C4F9F1"/>
+<path d="M28.85,50.6a0.95,0.95 0 1,1 1.9,0a0.95,0.95 0 1,1 -1.9,0Z" fill="#B3F4EB"/>
+<path d="M51,35C51,31 53,29 57,29C65,29 69,36 77,33C76,46 65,47 58.8,43L58.8,62C58.8,71 51,77 42,77C35,77 30.5,73 30.5,67.6C30.5,60.3 39.9,54.5 51,56.7Z" fill="url(#note)"/>
+<path d="M58.8,43C63,39 71,42 77,33C76,44 69,49 58.8,46Z" fill="url(#flag)"/>
+</g></svg>
