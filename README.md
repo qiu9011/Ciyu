@@ -50,6 +50,22 @@ Release 默认输出未签名 APK。项目包含两种 ABI 的运行时库和 [J
 adb shell am instrument -w -e plugins true com.xjcheng.musictageditor.debug.test/io.github.qiu9011.ciyu.DeviceCheck
 ```
 
+## APK 签名验证
+
+词屿 0.3.1-alpha 和 0.3.2-alpha 公开版共用[签名证书（PEM）](docs/ciyu-signing-cert.pem)。在 Android SDK Build Tools 目录中运行以下命令，将 APK 路径替换为下载文件的实际位置。
+
+```powershell
+.\apksigner.bat verify --verbose --print-certs .\Ciyu-0.3.2-alpha.apk
+```
+
+确认验签成功，并核对输出中的 `Signer #1 certificate SHA-256 digest` 与下列指纹一致。Release 附件中的 SHA256SUMS.txt 用于核对 APK 文件本身，每次构建的文件摘要可能不同。
+
+```text
+4fe1416e518526c40d2ba64b4391f0f0f40e90cdd502f1727e4c23479d2a7ad8
+```
+
+自行构建时，运行 `./gradlew.bat assembleDebug` 可生成带调试签名的独立安装包。发布自己的版本时，可在 Android Studio 的 Generate Signed Bundle / APK 中选择 APK，创建并保管自己的密钥库。签名不同的同包名应用不能直接覆盖安装。详见 [Android 应用签名说明](https://developer.android.com/studio/publish/app-signing)。
+
 ## 开源许可
 
 词屿的原创代码和图标采用 [Apache-2.0](LICENSE)。音频读写使用 [Kyant0 的 Android 绑定](https://github.com/Kyant0/taglib/tree/1.0.6) 与 [TagLib](https://github.com/taglib/taglib)。插件接口参考 [Lyrico-Plugins](https://github.com/Replica0110/Lyrico-Plugins)，APK 不预装第三方脚本。各依赖、插件和在线资源的权利归各自权利人。见 [第三方许可说明](app/src/main/assets/NOTICE.txt)。
