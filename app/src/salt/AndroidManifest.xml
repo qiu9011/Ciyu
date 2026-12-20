@@ -1,8 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
-        <!-- Salt Player 12.9 explicitly addresses this component. Local opt-in build only. -->
-        <activity-alias android:name="com.xjcheng.musictageditor.SongDetailActivity"
-            android:targetActivity="io.github.qiu9011.ciyu.SongDetailActivity"
-            android:exported="true"/>
-    </application>
-</manifest>

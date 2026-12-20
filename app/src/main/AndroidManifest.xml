@@ -25,5 +25,9 @@
                 <data android:mimeType="application/ogg"/>
             </intent-filter>
         </activity>
+        <!-- Salt Player sends ACTION_VIEW to this exact component without a MIME type. -->
+        <activity-alias android:name="com.xjcheng.musictageditor.SongDetailActivity"
+            android:targetActivity=".SongDetailActivity"
+            android:exported="true"/>
     </application>
 </manifest>

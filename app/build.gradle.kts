@@ -8,11 +8,12 @@ android {
     compileSdk=37
     compileSdkMinor=1
     defaultConfig {
-        applicationId="io.github.qiu9011.ciyu"
+        // Salt Player's “音乐标签” menu addresses this package explicitly.
+        applicationId="com.xjcheng.musictageditor"
         minSdk=31
         targetSdk=37
-        versionCode=4
-        versionName="0.3.1-alpha"
+        versionCode=5
+        versionName="0.3.2-alpha"
         testInstrumentationRunner="io.github.qiu9011.ciyu.DeviceCheck"
         ndk { abiFilters += listOf("arm64-v8a","x86_64") }
     }
@@ -24,13 +25,9 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"),"proguard-rules.pro")
         }
         // Local installable alpha builds. Release signing remains separate.
-        val preview=create("preview"){
+        create("preview"){
             initWith(getByName("release"))
             signingConfig=signingConfigs.getByName("debug")
-            matchingFallbacks+=listOf("release")
-        }
-        create("salt"){
-            initWith(preview)
             matchingFallbacks+=listOf("release")
         }
     }
@@ -38,12 +35,6 @@ android {
     compileOptions {
         sourceCompatibility=JavaVersion.VERSION_21
         targetCompatibility=JavaVersion.VERSION_21
-    }
-}
-// Local build only, for a player that insists on this legacy package and component.
-androidComponents {
-    onVariants(selector().withBuildType("salt")) {
-        it.applicationId.set("com.xjcheng.musictageditor")
     }
 }
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_21) } }

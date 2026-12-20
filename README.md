@@ -5,6 +5,13 @@
   <p><a href="https://github.com/qiu9011/Ciyu/releases">下载安装包</a> · <a href="插件与播放器.md">插件与播放器接入</a> · <a href="examples/Ciyu-Demo.js">离线示例插件</a></p>
 </div>
 
+## 从椒盐音乐打开
+
+从 0.3.2-alpha 起，公开版恢复包名 `com.xjcheng.musictageditor`。在椒盐音乐 12.9.0 的本地歌曲菜单里选择「音乐标签」，首次打开时按提示允许读取音频。「Lyrico」选项仍指向 Lyrico。
+
+- **已装 0.3.1-alpha 公开版**　两个包可以并存。新版需要重新授权、导入插件和配置设置，确认迁移完成后再决定是否卸载旧版。
+- **已装同包名应用**　0.3.0-alpha 测试包和 0.3.1 本地兼容包的签名与本次发布不同，无法直接覆盖。请先备份需要保留的数据和插件，确认可以卸载后再换装。卸载会清除应用私有数据。
+
 ## 从一首歌开始
 
 1. 在曲库中选择音频文件、目录，或授权扫描本机音乐。支持 Android 12 及以上的 arm64-v8a 和 x86_64 设备。
@@ -18,7 +25,7 @@
 - **响度**　测量整曲或专辑响度，写入 ReplayGain，或导出调整音量的 WAV 至 `Music/词屿/`。播放器需要支持 ReplayGain 才会应用增益标签。
 - **搜索源**　内置 QQ 音乐、网易云音乐、酷狗、酷我、Apple Music、LRCLIB、lrc.red、Spotify、AMLL。不同来源提供的字段各异，可在设置中开关和检测。第三方服务可能因地区、限流或接口变化不可用。
 - **插件**　在「设置 → 外部插件」导入 JS、单插件 ZIP 或合集。运行时为 [QuickJS-ng](https://github.com/quickjs-ng/quickjs)。导入后默认关闭，支持配置和移除。
-- **外部编辑**　支持 Android 的 EDIT、VIEW 和 Lyrico 风格的 EDIT_TAG 请求。使用 `io.github.qiu9011.ciyu`，可与旧包并存，应用设置、已安装插件和授权互不共享。椒盐音乐 12.9.0 的固定入口无法直接调起新包，详见[播放器说明](插件与播放器.md)。
+- **外部编辑**　支持 Android 的 EDIT、VIEW 和 Lyrico 风格的 EDIT_TAG 请求。详见[播放器说明](插件与播放器.md)。
 
 ## 数据与权限
 
@@ -40,7 +47,7 @@ Release 默认输出未签名 APK。项目包含两种 ABI 的运行时库和 [J
 设备测试在 `app/src/androidTest`。给 debug 包的私有目录 `files/fixture/` 放入 `examples/Ciyu-Demo.js`，可以附加 Lyrico 合集并命名为 `plugins.zip`。安装 debug 和 AndroidTest APK 后运行
 
 ```sh
-adb shell am instrument -w -e plugins true io.github.qiu9011.ciyu.debug.test/io.github.qiu9011.ciyu.DeviceCheck
+adb shell am instrument -w -e plugins true com.xjcheng.musictageditor.debug.test/io.github.qiu9011.ciyu.DeviceCheck
 ```
 
 ## 开源许可
