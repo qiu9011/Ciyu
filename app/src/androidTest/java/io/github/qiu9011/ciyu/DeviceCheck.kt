@@ -26,6 +26,12 @@ class DeviceCheck:Instrumentation(){
             try{ report.putString(key,runBlocking(Dispatchers.IO){action()}) }
             catch(e:Throwable){failed=true;report.putString(key,e.stackTraceToString().take(620))}
         }
+        record("renameTemplate") {
+            val tags = mapOf("ARTIST" to "青屿", "TITLE" to "晴/雨")
+            check(fileName("{ARTIST} - {TITLE}", tags, "1.flac") == "青屿 - 晴_雨.flac")
+            check(runCatching { fileName("{ARTIST} - {TITLE", tags, "1.flac") }.isFailure)
+            "PASS Android template expansion and malformed input"
+        }
         val bytes=ByteArrayOutputStream().also{Bitmap.createBitmap(32,32,Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG,100,it)}.toByteArray()
         listOf("mp3","flac","m4a","aac","ogg","opus","wav").forEach{ext->
             record(ext){

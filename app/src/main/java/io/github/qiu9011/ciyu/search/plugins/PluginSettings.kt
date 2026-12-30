@@ -1,5 +1,6 @@
 package io.github.qiu9011.ciyu.search
 
+import io.github.qiu9011.ciyu.CiyuDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.*
@@ -86,7 +87,7 @@ import org.json.JSONObject
     }
     if (pending.isNotEmpty()) {
         val items = pending
-        AlertDialog(onDismissRequest={ pending=emptyList() },title={ Text("导入 "+items.size+" 个插件？") },
+        CiyuDialog(onDismissRequest={ pending=emptyList() },title={ Text("导入 "+items.size+" 个插件？") },
             text={ Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text("将离线检查脚本，导入后默认关闭。同 ID 插件会被替换并清除原配置。")
                 items.forEach { p ->
@@ -111,7 +112,7 @@ import org.json.JSONObject
             }) { Text("检查并导入") } })
     }
     remove?.let { pkg ->
-        AlertDialog(onDismissRequest={ remove=null },title={ Text("移除"+pkg.title+"？") },
+        CiyuDialog(onDismissRequest={ remove=null },title={ Text("移除"+pkg.title+"？") },
             text={ Text("同时删除本机保存的插件配置。") },
             confirmButton={ TextButton({ remove=null; update { store.remove(pkg); "已移除" } }) { Text("移除") } },
             dismissButton={ TextButton({ remove=null }) { Text("取消") } })
@@ -120,7 +121,7 @@ import org.json.JSONObject
         val values = remember(pkg) { mutableStateMapOf<String,String>().apply {
             pkg.fields.forEach { field -> val k=field.str("key"); put(k,pkg.config.optString(k)) }
         } }
-        AlertDialog(onDismissRequest={ settings=null }, title={ Text(pkg.title) },
+        CiyuDialog(onDismissRequest={ settings=null }, title={ Text(pkg.title) },
             text={ Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Text("配置仅交给此插件，保存在应用私有目录。插件可将填写的内容发往网络。",style=MaterialTheme.typography.bodySmall)
                 pkg.fields.forEach { f ->

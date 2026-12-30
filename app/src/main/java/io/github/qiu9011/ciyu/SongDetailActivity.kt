@@ -1,6 +1,7 @@
 package io.github.qiu9011.ciyu
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -67,7 +68,7 @@ class SongDetailActivity : ComponentActivity() {
                     require(!uri.authority.isNullOrBlank())
                     if (uri.authority != "media") {
                         require(checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0)
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED)
                     }
                     contentResolver.openFileDescriptor(uri, "r")!!.use {
                         Os.lseek(it.fileDescriptor, 0, OsConstants.SEEK_SET)
@@ -80,7 +81,7 @@ class SongDetailActivity : ComponentActivity() {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (attempt == 0 && (original.authority == "media" || original.scheme == "file")
-                    && !Environment.isExternalStorageManager() && checkSelfPermission(audioPermission) != 0)
+                    && !Environment.isExternalStorageManager() && checkSelfPermission(audioPermission) != PackageManager.PERMISSION_GRANTED)
                     permission.launch(audioPermission)
                 else failed = true
             }
@@ -93,7 +94,7 @@ class SongDetailActivity : ComponentActivity() {
                 finish()
             })
         } else if (failed) {
-            AlertDialog(onDismissRequest = { finish() }, title = { Text("无法打开歌曲") },
+            CiyuDialog(onDismissRequest = { finish() }, title = { Text("无法打开歌曲") },
                 text = { Text("请确认这是支持编辑的本地音频，并允许播放器共享文件。媒体库歌曲需要音频读取权限。") },
                 confirmButton = { TextButton({ attempt++ }) { Text("重试") } },
                 dismissButton = { TextButton({ finish() }) { Text("返回播放器") } })

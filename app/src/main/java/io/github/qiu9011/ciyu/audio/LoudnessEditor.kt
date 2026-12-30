@@ -1,10 +1,12 @@
 package io.github.qiu9011.ciyu.audio
 
+import io.github.qiu9011.ciyu.CiyuDialog
 import io.github.qiu9011.ciyu.FrostButton
 import io.github.qiu9011.ciyu.frost
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -272,14 +274,14 @@ private fun LoudnessContent(
     if (showTarget) {
         var text by remember { mutableStateOf(target.toString()) }
         val value = text.trim().toDoubleOrNull()?.takeIf { it in -40.0..-5.0 }
-        AlertDialog(
+        CiyuDialog(
             onDismissRequest = { showTarget = false },
             title = { Text("目标响度") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(text, { text = it }, singleLine = true, isError = value == null,
                         label = { Text("−40 至 −5 LUFS") })
-                    Row { listOf(-14, -18, -23).forEach { db ->
+                    Row(Modifier.horizontalScroll(rememberScrollState())) { listOf(-14, -18, -23).forEach { db ->
                         TextButton(onClick = { text = db.toString() }) { Text("$db") }
                     } }
                 }
@@ -296,10 +298,10 @@ private fun LoudnessContent(
     }
     if (showExport && track != null) {
         val size = (track.frames * track.spec.channels * 2.0 / 1048576).label()
-        AlertDialog(onDismissRequest = { showExport = false },
+        CiyuDialog(onDismissRequest = { showExport = false },
             title = { Text("另存调响版") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("本曲增益 ${exportGain.asGain()}，音频约 $size MiB。保存到 Music/词屿。")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(includeTags, { includeTags = it })

@@ -2,6 +2,7 @@ package io.github.qiu9011.ciyu
 
 import android.Manifest
 import android.content.*
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.*
 import android.provider.*
@@ -13,6 +14,8 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -25,6 +28,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.saveable.rememberSaveable
 import io.github.qiu9011.ciyu.search.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
@@ -74,8 +82,11 @@ fun Ciyu(external: (@Composable () -> Unit)? = null){
         val scheme=colors
         val mist = rememberGraphicsLayer()
         CompositionLocalProvider(LocalContentColor provides scheme.onSurface, LocalMist provides mist) {
-            Box(Modifier.fillMaxSize().mistBackground(mist).safeDrawingPadding().imePadding()){
-                if(external != null) external() else Home(theme){theme=it;prefs.edit().putInt("theme",it).apply()}
+            Box(Modifier.fillMaxSize().mistBackground(mist)){
+                WindowWorkspace(single = external != null) { layout ->
+                    if (external != null) external()
+                    else Home(layout, theme) { theme=it; prefs.edit().putInt("theme",it).apply() }
+                }
             }
         }
     }
@@ -102,7 +113,13 @@ fun rememberWriteGate(): (List<Track>,()->Unit)->Unit {
         }catch(e:Exception){pending=null;Diagnostics.report("申请写入",e);ctx.tell(e.notice())}
     }
 }
-@Composable private fun Home(theme:Int,onTheme:(Int)->Unit) {
+private sealed interface Destination {
+    data class Song(val track: Track) : Destination
+    data class Setting(val id: Int) : Destination
+    data class Overview(val settings: Boolean) : Destination
+}
+
+@Composable private fun Home(layout: Workspace, theme:Int,onTheme:(Int)->Unit) {
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     val gate=rememberWriteGate()
@@ -121,9 +138,18 @@ fun rememberWriteGate(): (List<Track>,()->Unit)->Unit {
     var hasPermission by remember{mutableStateOf(false)}
     var importsInProgress by remember{mutableIntStateOf(0)}
     val state=rememberLazyListState()
-    val pages=androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val focus = LocalFocusManager.current
+    var next by remember { mutableStateOf<Track?>(null) }
+    fun open(item: Track) {
+        if (item.uri == current?.uri || batch != null) return
+        focus.clearFocus()
+        settings = false
+        detail = 0
+        selected = emptySet()
+        if (current == null) current = item else next = item
+    }
     fun permissions(){
-        val available=Environment.isExternalStorageManager()||ctx.checkSelfPermission(audioPermission)==0
+        val available=Environment.isExternalStorageManager()||ctx.checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED
         if(available!=hasPermission)hasPermission=available
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME){permissions()}
@@ -147,7 +173,7 @@ fun rememberWriteGate(): (List<Track>,()->Unit)->Unit {
                     }
                 }
                 manual=(items+manual).distinctBy{it.uri}
-                if(!dir&&items.size==1)current=items.first()
+                if(!dir&&items.size==1)open(items.first())
                 if(items.isEmpty())ctx.tell("所选目录未找到音乐")
                 if(dir&&items.isNotEmpty()){
                     val enriched=withContext(Dispatchers.IO){
@@ -176,31 +202,79 @@ fun rememberWriteGate(): (List<Track>,()->Unit)->Unit {
         media=media.map{mapped[it.uri]?:it}
         refresh++
     }
-    val track=current
-    if(track!=null){
-        key(track.uri){ PageEntrance(track.uri){ Editor(track,tracks,{current=null},{changed(it)}) } }
-        return
+    val split = layout.split
+    val recent by produceState(emptyList<Track>(), tracks, split) {
+        value = if (split) withContext(Dispatchers.Default) {
+            tracks.sortedByDescending { it.added }.take(8)
+        } else emptyList()
     }
-    BackHandler(settings||selected.isNotEmpty()){
+    val destination = when {
+        current != null -> Destination.Song(checkNotNull(current))
+        settings && detail != 0 -> Destination.Setting(detail)
+        else -> Destination.Overview(split && settings)
+    }
+    val overview = destination is Destination.Overview
+    val masterActive = split || overview
+    val dockVisible = current == null && (split || overview) && selected.isEmpty() && batch == null
+    BackHandler(current == null && (settings || selected.isNotEmpty())) {
         when {
             detail != 0 -> detail = 0
             settings -> settings = false
             else -> selected = emptySet()
         }
     }
-    GlassStack(Modifier.fillMaxSize().widthIn(max = 780.dp), fullWidthOverlay = false, content = {
-        PageEntrance(settings) {
-            if(settings)Preferences(theme,onTheme,detail){detail=it}
-            else pages.SaveableStateProvider("library"){LibraryScreen(tracks,state,loading||importsInProgress>0,hasPermission,selected,
-                onPermission={permission.launch(audioPermission)},
-                onFile={picker.launch(arrayOf("audio/*","application/ogg","audio/x-ape"))},
-                onTree={tree.launch(null)},onRefresh={refresh++},
-                onOpen={current=it},onSelection={selected=it},
-                onBatch={val group=tracks.filter{it.uri in selected};if(group.isNotEmpty())gate(group){batch=group}})}
+    fun switchPage(value: Boolean) {
+        if (value == settings || !dockVisible) return
+        focus.clearFocus()
+        detail = 0
+        settings = value
+    }
+    val imeVisible = keyboardVisible()
+    val showDock = dockVisible && !imeVisible
+    val compactHeight = layout.list.height < 480 && layout.list.width >= 600
+    val rail = compactHeight && !split
+    Box(Modifier.inPane(layout.list)) {
+        HomePage(masterActive, -1) {
+            Box(Modifier.fillMaxSize().padding(start = if (rail && dockVisible) 76.dp else 0.dp)) {
+                HomePage(!settings, -1) {
+                    LibraryScreen(tracks,state,loading||importsInProgress>0,hasPermission,selected,
+                        onPermission={permission.launch(audioPermission)},
+                        onFile={picker.launch(arrayOf("audio/*","application/ogg","audio/x-ape"))},
+                        onTree={tree.launch(null)},onRefresh={refresh++},
+                        onOpen=::open,onSelection={ if (current == null) selected=it },
+                        activeTrack=current?.uri, paneWidth=layout.list.width.dp,
+                        short=layout.list.height < 360 || imeVisible, dock = !rail && dockVisible,
+                        onBatch={val group=tracks.filter{it.uri in selected};if(group.isNotEmpty())gate(group){batch=group}})
+                }
+                HomePage(settings, 1) {
+                    Preferences(theme, onTheme, 0, detail, !rail) { focus.clearFocus(); detail=it }
+                }
+            }
+            if (showDock) {
+                if (rail) NavigationRail(settings, ::switchPage)
+                else Dock(Modifier.align(Alignment.BottomCenter).padding(bottom=12.dp),settings,::switchPage)
+            }
         }
-    }) { page ->
-        if (detail == 0 && selected.isEmpty() && batch == null && !keyboardVisible()) {
-            Dock(Modifier.padding(bottom = 12.dp), settings, page) { settings = it }
+    }
+    layout.detail?.let { second ->
+        Box(Modifier.inPane(second).padding(4.dp).frost(RoundedCornerShape(30.dp)))
+    }
+    PageChange(destination, Modifier.inPane(layout.detail ?: layout.list), order = {
+        when (it) {
+            is Destination.Overview -> if (it.settings) 0 else -1
+            is Destination.Setting -> it.id
+            is Destination.Song -> 1
+        }
+    }) { screen ->
+        when (screen) {
+            is Destination.Overview -> if (split) {
+                if (screen.settings) SettingsOverview { detail=it }
+                else LibraryOverview(recent, selected.size, ::open)
+            }
+            is Destination.Setting -> Preferences(theme, onTheme, screen.id, screen.id, false) { detail=it }
+            is Destination.Song -> Editor(screen.track, tracks,
+                exit={ current=null; next=null }, changed=::changed,
+                next=next, onSwitch={ item -> next=null; if (item != null) current=item })
         }
     }
     batch?.let{group->BatchSheet(group,null,{batch=null;selected=emptySet()},
@@ -211,7 +285,7 @@ fun rememberWriteGate(): (List<Track>,()->Unit)->Unit {
 internal fun keyboardVisible() = WindowInsets.isImeVisible ||
     WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
 
-@Composable private fun Preferences(theme:Int,onTheme:(Int)->Unit,detail:Int,onDetail:(Int)->Unit){
+@Composable private fun Preferences(theme:Int,onTheme:(Int)->Unit,detail:Int,selected:Int,dock:Boolean,onDetail:(Int)->Unit){
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     var debug by remember{mutableStateOf(false)}
@@ -219,37 +293,44 @@ internal fun keyboardVisible() = WindowInsets.isImeVisible ||
     var recovery by remember{mutableStateOf<java.io.File?>(null)}
     var all by remember{mutableStateOf(Environment.isExternalStorageManager())}
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME){all=Environment.isExternalStorageManager()}
-    LaunchedEffect(Unit){recovery=withContext(Dispatchers.IO){ctx.pendingFile()}}
+    LaunchedEffect(detail){if(detail==0) recovery=withContext(Dispatchers.IO){ctx.pendingFile()}}
     val restore=rememberLauncherForActivityResult(CreateDocument("application/octet-stream")){u->
         if(u!=null)scope.launch{try{withContext(Dispatchers.IO){ctx.exportRecovery(u)}; recovery=null;ctx.tell("原件已导出")}
         catch(e:Exception){Diagnostics.report("导出原件",e);ctx.tell(e.notice())}}
     }
 
     val mainScroll=rememberScrollState()
-    val audio=ctx.checkSelfPermission(audioPermission)==0
-    val count=Provider.entries.count{it.enabled(ctx)}
+    val audio=ctx.checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED
+    var count by remember { mutableIntStateOf(Provider.entries.count { it.enabled(ctx) }) }
+    if (detail == 0) DisposableEffect(ctx) {
+        val prefs = ctx.getSharedPreferences("providers", Context.MODE_PRIVATE)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            count = Provider.entries.count { it.enabled(ctx) }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val title=listOf("设置","搜索源","网络连接","开发者模式","外部插件")[detail]
-    Column(Modifier.fillMaxSize().padding(horizontal=18.dp)){
-        Row(Modifier.fillMaxWidth().height(64.dp),verticalAlignment=Alignment.CenterVertically,
+    Column(Modifier.fillMaxSize().then(if(detail==0)Modifier else Modifier.backGesture(true){onDetail(0)})
+        .padding(horizontal=18.dp).semantics { paneTitle=title }){
+        Row(Modifier.fillMaxWidth().heightIn(min=64.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(10.dp)){
             if(detail==0) AudioMark()
             else IconButton({onDetail(0)},Modifier.frost()) {Icon(Icons.Rounded.ChevronLeft,"返回设置")}
-            Text(title,fontWeight=FontWeight.Bold,fontSize=if(detail==0)28.sp else 23.sp)
+            Text(title,Modifier.semantics { heading() },fontWeight=FontWeight.Bold,fontSize=if(detail==0)28.sp else 23.sp)
         }
-        PageEntrance(detail) {
-            key(detail) {
-            Column(Modifier.fillMaxSize().verticalScroll(if(detail==0)mainScroll else rememberScrollState())
-                .padding(top=5.dp,bottom=if(detail==0)105.dp else 20.dp),verticalArrangement=Arrangement.spacedBy(15.dp)){
+        Column(Modifier.fillMaxSize().verticalScroll(mainScroll)
+                .padding(top=5.dp,bottom=if(dock)105.dp else 20.dp),verticalArrangement=Arrangement.spacedBy(15.dp)){
                 when(detail){
                     0 -> {
                         GlassPanel {
                             Text("外观",fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleMedium)
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            Row(Modifier.fillMaxWidth().selectableGroup(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 listOf("跟随系统","绿野","竹林").forEachIndexed { i,label ->
                                     val active=theme==i
                                     val shape=RoundedCornerShape(19.dp)
                                     Column(Modifier.weight(1f).frost(shape,active).clip(shape)
-                                        .clickable { onTheme(i) }.padding(6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                                        .selectable(active,role=Role.RadioButton){onTheme(i)}.padding(5.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                                         val shades=when(i) {
                                             1->listOf(Color(0xff8de0bf),Color(0xffe2fcf1),Color(0xffa8dafe))
                                             2->listOf(Color(0xff316d62),Color(0xff102e29),Color(0xff25506b))
@@ -262,7 +343,7 @@ internal fun keyboardVisible() = WindowInsets.isImeVisible ||
                                                 Box(Modifier.width(36.dp).height(4.dp).background(Color.White.copy(.76f),CircleShape))
                                                 Box(Modifier.width(21.dp).height(4.dp).background(Color.White.copy(.46f),CircleShape))
                                             }
-                                            if(active) Icon(Icons.Rounded.Check,"已选中",Modifier.align(Alignment.TopEnd).padding(5.dp)
+                                            if(active) Icon(Icons.Rounded.Check,null,Modifier.align(Alignment.TopEnd).padding(5.dp)
                                                 .background(Color.White.copy(.9f),CircleShape).padding(3.dp).size(15.dp),tint=Color(0xff125742))
                                         }
                                         Text(label,Modifier.padding(vertical=5.dp),style=MaterialTheme.typography.labelLarge,
@@ -273,12 +354,12 @@ internal fun keyboardVisible() = WindowInsets.isImeVisible ||
                         }
                         recovery?.let{f->FrostButton(onClick={restore.launch("原件."+f.extension)}){Text("上次写入中断 · 导出原件")}}
                         GlassPanel {
-                            SettingRow(Icons.Rounded.TravelExplore,"搜索源","内置 $count / 9 · 主备检测与 Spotify 授权"){onDetail(1)}
+                            SettingRow(Icons.Rounded.TravelExplore,"搜索源","内置 $count / ${Provider.entries.size} · 主备检测与 Spotify 授权",selected==1){onDetail(1)}
                             DividerLine()
-                            SettingRow(Icons.Rounded.Extension,"外部插件","导入 JavaScript 或 ZIP 搜索源"){onDetail(4)}
+                            SettingRow(Icons.Rounded.Extension,"外部插件","导入 JavaScript 或 ZIP 搜索源",selected==4){onDetail(4)}
                             DividerLine()
                             SettingRow(Icons.Rounded.Wifi,"网络连接",listOf(if(CatalogDns.wifiOnly)"仅 Wi-Fi 直连" else "跟随系统网络",
-                                if(CatalogDns.enabled)"备用解析已开" else "系统解析").joinToString(" · ")){onDetail(2)}
+                                if(CatalogDns.enabled)"备用解析已开" else "系统解析").joinToString(" · "),selected==2){onDetail(2)}
                         }
                         GlassPanel {
                             SettingRow(Icons.Rounded.FolderOpen,"所有文件访问权限",
@@ -287,7 +368,7 @@ internal fun keyboardVisible() = WindowInsets.isImeVisible ||
                                 catch(e:Exception){runCatching{ctx.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))}.onFailure{ctx.tell("请在系统设置中管理文件权限")}}
                             }
                             DividerLine()
-                            SettingRow(Icons.Rounded.Code,"开发者模式","本机错误诊断 · ${logs.size} 条"){onDetail(3)}
+                            SettingRow(Icons.Rounded.Code,"开发者模式","本机错误诊断 · ${logs.size} 条",selected==3){onDetail(3)}
                         }
                         Text("词屿  "+BuildConfig.VERSION_NAME+"   ·   TagLib",Modifier.align(Alignment.CenterHorizontally),
                             color=colors.onSurfaceVariant,style=MaterialTheme.typography.bodySmall)
@@ -309,16 +390,16 @@ internal fun keyboardVisible() = WindowInsets.isImeVisible ||
                     }
                 }
             }
-            }
-        }
     }
 }
 
 @Composable private fun DividerLine() = HorizontalDivider(Modifier.padding(start=54.dp),color=colors.onSurface.copy(alpha=.09f))
 
 @Composable
-private fun SettingRow(icon:ImageVector,label:String,subtitle:String,open:()->Unit){
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick=open).padding(vertical=8.dp),
+private fun SettingRow(icon:ImageVector,label:String,subtitle:String,chosen:Boolean=false,open:()->Unit){
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(if(chosen) colors.primaryContainer else Color.Transparent)
+        .semantics { selected=chosen }.clickable(onClick=open).padding(vertical=8.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
         Box(Modifier.size(42.dp).frost(RoundedCornerShape(15.dp),true),contentAlignment=Alignment.Center){
             Icon(icon,null,Modifier.size(23.dp),tint=colors.primary)
@@ -328,5 +409,70 @@ private fun SettingRow(icon:ImageVector,label:String,subtitle:String,open:()->Un
             Text(subtitle,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
         }
         Icon(Icons.Rounded.ChevronRight,null,tint=colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun BoxScope.NavigationRail(settings: Boolean, select: (Boolean) -> Unit) {
+    Column(Modifier.align(Alignment.CenterStart).padding(start=6.dp).width(68.dp)
+        .frost(RoundedCornerShape(26.dp)).selectableGroup().verticalScroll(rememberScrollState()).padding(4.dp),
+        horizontalAlignment=Alignment.CenterHorizontally) {
+        listOf("曲库", "设置").forEachIndexed { i, label ->
+            val chosen = settings == (i == 1)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(if (chosen) colors.primaryContainer else Color.Transparent)
+                .selectable(chosen, role=Role.Tab) { select(i == 1) }.padding(vertical=12.dp),
+                horizontalAlignment=Alignment.CenterHorizontally) {
+                Icon(if (i == 0) Icons.Rounded.LibraryMusic else Icons.Rounded.Tune, null, tint=colors.primary)
+                Text(label, style=MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryOverview(recent: List<Track>, selected: Int, open: (Track) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal=24.dp),
+        contentPadding=PaddingValues(vertical=24.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        item {
+            Icon(Icons.Rounded.LibraryMusic,null,Modifier.size(40.dp),tint=colors.primary)
+            Text(if (selected>0) "已选 $selected 首" else if (recent.isEmpty()) "歌曲编辑" else "最近添加",
+                Modifier.padding(top=12.dp).semantics { heading() }, style=MaterialTheme.typography.headlineSmall,
+                fontWeight=FontWeight.Bold)
+            Text(if (selected>0) "点「批量编辑」预览标签或文件名的改动。"
+                else "选择歌曲，编辑标签、校准歌词时间或测量响度。", Modifier.padding(vertical=8.dp),
+                color=colors.onSurfaceVariant)
+        }
+        if (selected==0) items(recent,key={it.uri.toString()}) { item ->
+            Row(Modifier.fillMaxWidth().frost(RoundedCornerShape(18.dp)).clickable { open(item) }.padding(14.dp),
+                verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Rounded.MusicNote,null,tint=colors.primary)
+                Column(Modifier.weight(1f)) {
+                    Text(item.display,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
+                    Text(item.artist.ifBlank { "未知艺术家" },maxLines=1,overflow=TextOverflow.Ellipsis,
+                        style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                }
+                Icon(Icons.Rounded.ChevronRight,null)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsOverview(open: (Int) -> Unit) {
+    val context=LocalContext.current
+    val sources=remember { Provider.entries.filter { it.enabled(context) } }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(26.dp),
+        verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        Icon(Icons.Rounded.TravelExplore,null,Modifier.size(42.dp),tint=colors.primary)
+        Text("已启用的搜索源",Modifier.semantics { heading() },style=MaterialTheme.typography.headlineSmall,
+            fontWeight=FontWeight.Bold)
+        Text(sources.joinToString("  ·  ") { it.label }.ifBlank { "暂无启用的内置搜索源" })
+        FrostButton({open(1)}) { Text("管理搜索源") }
+        HorizontalDivider()
+        Text("外部插件",style=MaterialTheme.typography.titleMedium)
+        Text("可从本机导入 JavaScript 或 ZIP。新插件默认关闭，确认来源可信后再启用。",
+            color=colors.onSurfaceVariant)
+        OutlinedButton({open(4)}) { Text("管理插件") }
     }
 }

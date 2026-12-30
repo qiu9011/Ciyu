@@ -28,6 +28,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -77,9 +83,15 @@ fun LibraryScreen(
     onRefresh: () -> Unit,
     onOpen: (Track) -> Unit,
     onSelection: (Set<Uri>) -> Unit,
+    activeTrack: Uri?,
+    paneWidth: androidx.compose.ui.unit.Dp,
+    short: Boolean,
+    dock: Boolean,
     onBatch: () -> Unit
 ) {
     val context = LocalContext.current.applicationContext
+    val focus=LocalFocusManager.current
+    val largeText=LocalDensity.current.fontScale >= 1.45f
     val indexRevision = LibraryIndex.revision
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
@@ -201,6 +213,35 @@ fun LibraryScreen(
     val filtering = (tracks.isNotEmpty() && term.isBlank() && filter==LibraryFilter.All && entries.isEmpty()) || (needsTags && tagResults == null) ||
         (showDuplicates && identicalFiles == null)
 
+    val narrow = paneWidth < 350.dp || largeText
+    val actions: @Composable () -> Unit = {
+        Box {
+            IconButton({ importsOpen = true }) {
+                Icon(Icons.Rounded.MoreVert, "曲库操作")
+            }
+            DropdownMenu(importsOpen, { importsOpen = false }) {
+                DropdownMenuItem({ Text("选择文件") }, {
+                    importsOpen = false
+                    onFile()
+                }, leadingIcon = { Icon(Icons.Rounded.AudioFile, null) })
+                DropdownMenuItem({ Text("选择目录") }, {
+                    importsOpen = false
+                    onTree()
+                }, leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) })
+                DropdownMenuItem({ Text("刷新曲库") }, {
+                    importsOpen = false
+                    LibraryIndex.invalidateAll()
+                    onRefresh()
+                }, enabled = hasPermission, leadingIcon = { Icon(Icons.Rounded.Refresh, null) })
+                if (!hasPermission) {
+                    DropdownMenuItem({ Text("授权扫描") }, {
+                        importsOpen = false
+                        onPermission()
+                    })
+                }
+            }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         if (selected.isNotEmpty()) {
             Surface(color = colors.primaryContainer, shape = RoundedCornerShape(25.dp),
@@ -214,62 +255,43 @@ fun LibraryScreen(
                 }
             }
         } else {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 7.dp),
+            if (!short || tracks.isEmpty()) Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 7.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                AudioMark(Modifier.padding(end=10.dp))
-                Text("我的曲库", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium,
+                if (!narrow) AudioMark(Modifier.padding(end=10.dp))
+                Text("我的曲库", Modifier.weight(1f).semantics { heading() },
+                    style = if (narrow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold)
-                if (tracks.isNotEmpty()) {
+                if (tracks.isNotEmpty() && !largeText) {
                     Text("${tracks.size} 首", Modifier.background(colors.surface.copy(alpha=.8f),CircleShape)
                         .padding(horizontal=12.dp, vertical=5.dp),color = colors.primary,
                         style = MaterialTheme.typography.labelLarge)
                 }
-                Box {
-                    IconButton({ importsOpen = true }) {
-                        Icon(Icons.Rounded.MoreVert, "曲库操作")
-                    }
-                    DropdownMenu(importsOpen, { importsOpen = false }) {
-                        DropdownMenuItem({ Text("选择文件") }, {
-                            importsOpen = false
-                            onFile()
-                        }, leadingIcon = { Icon(Icons.Rounded.AudioFile, null) })
-                        DropdownMenuItem({ Text("选择目录") }, {
-                            importsOpen = false
-                            onTree()
-                        }, leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) })
-                        DropdownMenuItem({ Text("刷新曲库") }, {
-                            importsOpen = false
-                            LibraryIndex.invalidateAll()
-                            onRefresh()
-                        }, enabled = hasPermission, leadingIcon = { Icon(Icons.Rounded.Refresh, null) })
-                        if (!hasPermission) {
-                            DropdownMenuItem({ Text("授权扫描") }, {
-                                importsOpen = false
-                                onPermission()
-                            })
-                        }
-                    }
-                }
+                actions()
             }
             if (tracks.isNotEmpty()) {
-                OutlinedTextField(
-                    query,
-                    { query = it; state.requestScrollToItem(0) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    singleLine = true,
-                    shape = RoundedCornerShape(20.dp),
-                    placeholder = { Text("搜索歌名、歌手或文件名", maxLines = 1) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    trailingIcon = if (query.isEmpty()) null else {
-                        { IconButton({ query = ""; state.requestScrollToItem(0) }) { Icon(Icons.Rounded.Close, "清空搜索") } }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedContainerColor = colors.surface.copy(alpha=.55f),
-                        focusedContainerColor = colors.surface,
-                        unfocusedBorderColor = colors.outlineVariant
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        query,
+                        { query = it; state.requestScrollToItem(0) },
+                        modifier = Modifier.weight(1f).padding(horizontal = 16.dp, vertical = if(short) 2.dp else 8.dp),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                        shape = RoundedCornerShape(20.dp),
+                        placeholder = { Text("搜索歌名、歌手或文件名", maxLines = 1) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                        trailingIcon = if (query.isEmpty()) null else {
+                            { IconButton({ query = ""; state.requestScrollToItem(0) }) { Icon(Icons.Rounded.Close, "清空搜索") } }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = colors.surface.copy(alpha=.55f),
+                            focusedContainerColor = colors.surface,
+                            unfocusedBorderColor = colors.outlineVariant
+                        )
                     )
-                )
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp),
+                    if (short) actions()
+                }
+                if (!short || !keyboardVisible()) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(end = 4.dp),
@@ -331,7 +353,7 @@ fun LibraryScreen(
         LazyColumn(
             state = state,
             modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, if (selected.isEmpty()) 100.dp else 16.dp)
+            contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, if (dock) 100.dp else 16.dp)
         ) {
             if (showSetup) item(key = "setup", contentType = "setup") {
                 LibrarySetup(hasPermission, onPermission, onFile, onTree)
@@ -381,12 +403,13 @@ fun LibraryScreen(
                         indexRevision = indexRevision,
                         duplicate = identicalFiles?.get(entry.key) ?: possibleDuplicates[entry.key],
                         filter = filter,
+                        open = entry.track.uri == activeTrack,
                         isSelected = { entry.track.uri in currentSelection.value },
                         onClick = {
                             if (currentSelection.value.isEmpty()) onTrackOpen.value(entry.track)
                             else toggle(entry.track)
                         },
-                        onLongClick = { toggle(entry.track) }
+                        onLongClick = if (activeTrack == null) ({ toggle(entry.track) }) else null
                     )
                 }
             }
@@ -458,9 +481,10 @@ private fun LibraryTrackRow(
     indexRevision: Int,
     duplicate: LibraryIndex.Duplicate?,
     filter: LibraryFilter,
+    open: Boolean,
     isSelected: () -> Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: (() -> Unit)?
 ) {
     val checked by remember(track.uri, isSelected) {
         derivedStateOf(structuralEqualityPolicy()) { isSelected() }
@@ -475,9 +499,9 @@ private fun LibraryTrackRow(
     val shape = RoundedCornerShape(19.dp)
     Row(
         Modifier.fillMaxWidth()
-            .then(if (checked) Modifier.background(colors.primaryContainer,shape) else Modifier)
+            .clip(shape).then(if (checked || open) Modifier.background(colors.primaryContainer) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "选择歌曲")
-            .semantics { selected = checked }
+            .semantics { selected = checked || open }
             .padding(horizontal = 5.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -504,7 +528,7 @@ private fun LibraryTrackRow(
         val duration = remember(track.duration) { track.duration.takeIf { it > 0 }?.let(::formatTime) }
         val status = duplicate?.label ?: tagStatus ?: duration
         status?.let {
-            Text(it, Modifier.widthIn(max = 78.dp), color = colors.secondary,
+            Text(it, Modifier.widthIn(max = 78.dp), maxLines=1, overflow=TextOverflow.Ellipsis, color = colors.secondary,
                 style = MaterialTheme.typography.labelMedium)
         }
     }

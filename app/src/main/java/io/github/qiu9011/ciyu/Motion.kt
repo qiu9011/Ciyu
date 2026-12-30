@@ -1,6 +1,16 @@
 package io.github.qiu9011.ciyu
 
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.input.pointer.PointerEventPass
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -32,14 +42,95 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 
+// Retain the list and its search index across navigation. An inactive page is neither
+// placed nor hit-tested once it has faded, and is hidden from accessibility immediately.
 @Composable
-internal fun PageEntrance(id:Any,content:@Composable ()->Unit) {
-    val reveal=remember(id){ Animatable(0f) }
-    LaunchedEffect(id){reveal.animateTo(1f,tween(240,easing=LinearOutSlowInEasing))}
-    Box(Modifier.fillMaxSize().graphicsLayer {
-        alpha=.45f+.55f*reveal.value
-        translationY=(1f-reveal.value)*14.dp.toPx()
-    }) { content() }
+internal fun HomePage(active: Boolean, side: Int, content: @Composable () -> Unit) {
+    var visited by remember { mutableStateOf(active) }
+    val reduced = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+    val amount = animateFloatAsState(
+        if (active) 1f else 0f,
+        tween(if (active) 190 else 135, easing = FastOutSlowInEasing),
+        label = "主页面"
+    )
+    if (!active && !visited) return
+    if (!visited) SideEffect { visited = true }
+    val placed by remember(active, reduced) { derivedStateOf { active || (!reduced && amount.value > 0f) } }
+    val sign = if (LocalLayoutDirection.current == LayoutDirection.Ltr) side else -side
+    Box(Modifier.fillMaxSize().zIndex(if (active) 1f else 0f)
+        .then(if (active) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() })
+        .layout { measurable, constraints ->
+            val p = measurable.measure(constraints)
+            layout(p.width, p.height) {
+                if (placed) p.place(0, 0)
+            }
+        }
+        .graphicsLayer {
+            alpha = if (reduced) 1f else amount.value
+            translationX = sign * 20.dp.toPx() * (1f - alpha)
+        }
+        .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
+        content()
+    }
+}
+
+internal val LocalPageActive = compositionLocalOf { true }
+
+// The outgoing screen is tied to its own immutable destination. No extra size animation,
+// and no input/back handlers left active on the screen moving underneath the new one.
+@Composable
+internal fun <T> PageChange(
+    value: T, modifier: Modifier = Modifier, order: (T) -> Int, content: @Composable (T) -> Unit
+) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val reduced = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+    AnimatedContent(value, modifier.clipToBounds(), transitionSpec = {
+        if (reduced) return@AnimatedContent (EnterTransition.None togetherWith ExitTransition.None).using(null)
+        val direction = if ((order(targetState) >= order(initialState)) != rtl) 1 else -1
+        val enter = fadeIn(tween(175, easing = LinearOutSlowInEasing)) +
+            slideInHorizontally(tween(210, easing = LinearOutSlowInEasing)) { direction * it / 12 }
+        val exit = fadeOut(tween(130)) + slideOutHorizontally(tween(145)) { -direction * it / 22 }
+        (enter togetherWith exit).using(null)
+    }, label = "页面切换") { page ->
+        val active = page == value && LocalPageActive.current
+        CompositionLocalProvider(LocalPageActive provides active) {
+            val outgoing = if (active) Modifier else Modifier
+                .clearAndSetSemantics { hideFromAccessibility() }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
+                }
+            Box(Modifier.fillMaxSize().then(outgoing)) {
+                content(page)
+            }
+        }
+    }
+}
+
+// Keep drag progress in the layer. Cancellation returns to the same editor and never
+// invokes its confirmation path. The system duration scale also governs the settle.
+@Composable
+internal fun Modifier.backGesture(enabled: Boolean, onBack: () -> Unit): Modifier {
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val scale = scope.coroutineContext[MotionDurationScale]
+    PredictiveBackHandler(enabled && LocalPageActive.current) { events ->
+        try {
+            events.collect { event ->
+                if (scale?.scaleFactor != 0f) offset.snapTo(if (event.swipeEdge == 0) event.progress else -event.progress)
+            }
+            onBack()
+        } finally {
+            scope.launch { offset.animateTo(0f, tween(145, easing = LinearOutSlowInEasing)) }
+        }
+    }
+    return graphicsLayer {
+        val progress = offset.value
+        translationX = progress * 36.dp.toPx()
+        scaleX = 1f - kotlin.math.abs(progress) * .045f
+        scaleY = scaleX
+    }
 }
 
 @Composable
@@ -191,14 +282,15 @@ internal fun Modifier.liveGlass(page: PageBackdrop, shape: Shape = CircleShape):
 }
 
 @Composable
-internal fun Dock(modifier:Modifier,settings:Boolean,backdrop:PageBackdrop,onSelect:(Boolean)->Unit){
-    val offset=animateFloatAsState(if(settings) 1f else 0f,spring(.86f,500f),label="导航")
+internal fun Dock(modifier:Modifier,settings:Boolean,onSelect:(Boolean)->Unit){
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
+    val offset=animateFloatAsState(if(settings) 1f else 0f,tween(190, easing = FastOutSlowInEasing),label="导航")
     Box(modifier.shadow(7.dp,CircleShape,ambientColor=Color(0xff356963),spotColor=Color(0xff275e63))
-        .width(242.dp).height(61.dp).liveGlass(backdrop)) {
+        .width(248.dp).height(62.dp).background(colors.surface.copy(.96f), CircleShape).frost()) {
         Box(Modifier.matchParentSize().padding(5.dp)){
             Box(Modifier.fillMaxHeight().fillMaxWidth(.5f)
-                .graphicsLayer { translationX=size.width*offset.value }.frost(accent=true))
-            Row(Modifier.fillMaxSize()){
+                .graphicsLayer { translationX=direction*size.width*offset.value }.frost(accent=true))
+            Row(Modifier.fillMaxSize().selectableGroup()){
                 for(i in 0..1) {
                     val selected=settings==(i==1)
                     val tint=if(selected) colors.primary else colors.onSurfaceVariant
@@ -211,7 +303,7 @@ internal fun Dock(modifier:Modifier,settings:Boolean,backdrop:PageBackdrop,onSel
                                 scaleX=.92f+active*.12f
                                 scaleY=scaleX
                             },tint=tint)
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(if(i==0)"曲库" else "设置",fontWeight=if(selected)FontWeight.Bold else FontWeight.Medium,color=tint)
                     }
                 }

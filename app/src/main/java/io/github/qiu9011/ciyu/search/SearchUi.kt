@@ -1,6 +1,12 @@
 package io.github.qiu9011.ciyu.search
 
 import io.github.qiu9011.ciyu.GlassPanel
+import io.github.qiu9011.ciyu.PageChange
+import io.github.qiu9011.ciyu.LocalModalArea
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import io.github.qiu9011.ciyu.GlassSwitch
 import io.github.qiu9011.ciyu.FrostButton
 import io.github.qiu9011.ciyu.frost
@@ -201,87 +207,99 @@ fun SearchSheet(query: String, onDismiss: () -> Unit, onApply: (Map<String,Strin
             }
         }
     }
+    val resultsState = remember(kind,sourceFilter) { LazyListState() }
+    val area = LocalModalArea.current
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     ModalBottomSheet(
+        modifier = Modifier.absoluteOffset(x=area?.dx ?: 0.dp).heightIn(max=area?.height ?: androidx.compose.ui.unit.Dp.Infinity),
+        sheetMaxWidth = minOf(680.dp, area?.width ?: 680.dp),
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.88f).padding(horizontal=18.dp)) {
-            val song = selected
-            if (song == null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("搜索结果", style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.Bold)
-                        Text(query, maxLines=1, overflow=TextOverflow.Ellipsis, color=MaterialTheme.colorScheme.onSurfaceVariant)
+        BackHandler(selected != null) { selected=null }
+        PageChange(selected,Modifier.fillMaxWidth().fillMaxHeight(.90f),order={ if(it==null) 0 else 1 }) { song ->
+            Column(Modifier.fillMaxSize().padding(horizontal=18.dp)) {
+                if (song == null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("搜索结果", style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.Bold)
+                            Text(query, maxLines=1, overflow=TextOverflow.Ellipsis, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        SourceFilter(available,sourceFilter) { filter=it }
                     }
-                    SourceFilter(available,sourceFilter) { filter=it }
-                }
-                val offset=animateFloatAsState(kind.ordinal.toFloat(), spring(.93f,540f),label="结果类型")
-                Box(Modifier.fillMaxWidth().padding(vertical=12.dp).clip(RoundedCornerShape(28.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer).padding(4.dp)) {
-                    Box(Modifier.matchParentSize()) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(1f / Kind.entries.size)
-                            .graphicsLayer { translationX=size.width*offset.value }
-                            .frost(accent=true))
-                    }
-                    Row {
-                        Kind.entries.forEach { tab ->
-                            val chosen = kind == tab
-                            Box(Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
-                                .selectable(chosen,role=Role.Tab,onClick={ kind=tab }).heightIn(min=44.dp),contentAlignment=Alignment.Center) {
-                                Text(tab.title,fontWeight=if(chosen) FontWeight.Bold else FontWeight.Normal,
-                                    color=if(chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    val offset=animateFloatAsState(kind.ordinal.toFloat(), spring(.93f,540f),label="结果类型")
+                    Box(Modifier.fillMaxWidth().padding(vertical=12.dp).clip(RoundedCornerShape(28.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer).padding(4.dp)) {
+                        Box(Modifier.matchParentSize()) {
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(1f / Kind.entries.size)
+                                .graphicsLayer { translationX=size.width*offset.value*(if(rtl) -1 else 1) }
+                                .frost(accent=true))
+                        }
+                        Row {
+                            Kind.entries.forEach { tab ->
+                                val chosen = kind == tab
+                                Box(Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
+                                    .selectable(chosen,role=Role.Tab,onClick={ kind=tab }).heightIn(min=44.dp),contentAlignment=Alignment.Center) {
+                                    Text(tab.title,fontWeight=if(chosen) FontWeight.Bold else FontWeight.Normal,
+                                        color=if(chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                }
                             }
                         }
                     }
-                }
-                val pending = active.count { it !in states }
-                val outcomes = active.mapNotNull { states[it] }
-                val matches = outcomes.flatMap { it.songs }.filter(kind::allows)
-                val rows = remember(matches,query) {
-                    // Show each platform's first candidate before its less relevant results.
-                    val ranked = matches.groupBy { it.source }.values
-                    val interleaved=(0 until (ranked.maxOfOrNull { it.size } ?: 0)).flatMap { i -> ranked.mapNotNull { it.getOrNull(i) } }
-                    rankForDisplay(interleaved,query)
-                }
-                if (pending > 0) LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
-                val issues = active.mapNotNull { source -> states[source]?.error?.let { source.label+" · "+it } }
-                if (issues.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                        Text(issues.joinToString("，"),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall,
-                            color=MaterialTheme.colorScheme.error, maxLines=2, overflow=TextOverflow.Ellipsis)
-                        TextButton(enabled=pending==0, onClick={
-                            active.filter { states[it]?.error != null }.forEach { states.remove(it) }
-                            retry++
-                        }) { Text("重试") }
+                    val pending = active.count { it !in states }
+                    val outcomes = active.mapNotNull { states[it] }
+                    val matches = outcomes.flatMap { it.songs }.filter(kind::allows)
+                    val rows = remember(matches,query) {
+                        // Show each platform's first candidate before its less relevant results.
+                        val ranked = matches.groupBy { it.source }.values
+                        val interleaved=(0 until (ranked.maxOfOrNull { it.size } ?: 0)).flatMap { i -> ranked.mapNotNull { it.getOrNull(i) } }
+                        rankForDisplay(interleaved,query)
                     }
-                }
-                if (rows.isEmpty()) {
-                    val note = when {
-                        sources == null -> "正在读取搜索源…"
-                        spotifyLink && available.isEmpty() -> "请先在设置中开启 Spotify 搜索源"
-                        available.isEmpty() -> "请先在设置中启用搜索源"
-                        pending > 0 -> "正在搜索 "+pending+" 个来源…"
-                        kind == Kind.LYRICS && active.none { it.lyrics } -> "此来源不提供歌词，请切换搜索源"
-                        kind == Kind.COVER && active.none { it.cover } -> "此来源不提供封面，请切换搜索源"
-                        issues.size == active.size -> "所选来源暂不可用"
-                        active.singleOrNull()==Provider.SPOTIFY -> "试试输入「歌手 - 歌名」或粘贴 Spotify 曲目链接"
-                        else -> "没有匹配的结果，试试只输入歌名"
-                    }
-                    Text(note,Modifier.padding(vertical=24.dp))
-                }
-                key(kind,sourceFilter) {
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(bottom=24.dp)) {
-                        items(rows,key={ it.source.name+":"+it.id },contentType={ "song" }) { entry ->
-                            MatchRow(entry,kind) { selected=entry }
+                    if (pending > 0) LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
+                    val issues = active.mapNotNull { source -> states[source]?.error?.let { source.label+" · "+it } }
+                    if (issues.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                            Text(issues.joinToString("，"),Modifier.weight(1f),style=MaterialTheme.typography.bodySmall,
+                                color=MaterialTheme.colorScheme.error, maxLines=2, overflow=TextOverflow.Ellipsis)
+                            TextButton(enabled=pending==0, onClick={
+                                active.filter { states[it]?.error != null }.forEach { states.remove(it) }
+                                retry++
+                            }) { Text("重试") }
                         }
                     }
-                }
-            } else {
-                val alternate = if(sourceFilter==null) song.alternativeArt(states.values.flatMap { it.songs }) else null
-                Selection(song,kind,alternate,{selected=null}) { tags,picture ->
-                    onApply(tags,picture)
-                    onDismiss()
+                    if (rows.isEmpty()) {
+                        val note = when {
+                            sources == null -> "正在读取搜索源…"
+                            spotifyLink && available.isEmpty() -> "请先在设置中开启 Spotify 搜索源"
+                            available.isEmpty() -> "请先在设置中启用搜索源"
+                            pending > 0 -> "正在搜索 "+pending+" 个来源…"
+                            kind == Kind.LYRICS && active.none { it.lyrics } -> "此来源不提供歌词，请切换搜索源"
+                            kind == Kind.COVER && active.none { it.cover } -> "此来源不提供封面，请切换搜索源"
+                            issues.size == active.size -> "所选来源暂不可用"
+                            active.singleOrNull()==Provider.SPOTIFY -> "试试输入「歌手 - 歌名」或粘贴 Spotify 曲目链接"
+                            else -> "没有匹配的结果，试试只输入歌名"
+                        }
+                        Text(note,Modifier.padding(vertical=24.dp))
+                    }
+                    key(kind,sourceFilter) {
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=resultsState,contentPadding=PaddingValues(bottom=24.dp)) {
+                            items(rows,key={ it.source.name+":"+it.id },contentType={ "song" }) { entry ->
+                                MatchRow(entry,kind) { selected=entry }
+                            }
+                        }
+                    }
+                } else {
+                    val alternate = if(sourceFilter==null) song.alternativeArt(states.values.flatMap { it.songs }) else null
+                    Selection(song,kind,alternate,{selected=null}) { tags,picture ->
+                        onApply(tags,picture)
+                        scope.launch {
+                            sheet.hide()
+                            if (!sheet.isVisible) onDismiss()
+                        }
+                    }
                 }
             }
         }

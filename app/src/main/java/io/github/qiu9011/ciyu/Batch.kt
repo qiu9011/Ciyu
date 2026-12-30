@@ -4,7 +4,10 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -176,7 +179,7 @@ fun BatchSheet(
     val folder = remember { File(context.cacheDir, "batch-" + java.util.UUID.randomUUID()) }
     var mode by remember { mutableStateOf(if (album == null) Operation.FILL else Operation.ALBUM) }
     var phase by remember { mutableStateOf(Phase.SETUP) }
-    var template by remember { mutableStateOf("{ARTIST} - {TITLE}") }
+    var template by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("{ARTIST} - {TITLE}") }
     val rows = remember { mutableStateListOf<PlanRow>() }
     val selected = remember { mutableStateMapOf<Int, Boolean>() }
     val completed = remember { mutableListOf<Track>() }
@@ -283,9 +286,24 @@ fun BatchSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = { close() }, sheetState = sheet) {
+    val area = LocalModalArea.current
+    fun backToSetup() {
+        rows.clear()
+        selected.clear()
+        phase = Phase.SETUP
+    }
+    fun dismiss() {
+        if (!locked) scope.launch {
+            sheet.hide()
+            if (!sheet.isVisible) close()
+        }
+    }
+    ModalBottomSheet(onDismissRequest = { close() }, sheetState = sheet,
+        sheetMaxWidth = minOf(680.dp, area?.width ?: 680.dp),
+        modifier = Modifier.absoluteOffset(x=area?.dx ?: 0.dp).heightIn(max=area?.height ?: androidx.compose.ui.unit.Dp.Infinity)) {
+        BackHandler(phase == Phase.REVIEW && !confirm, ::backToSetup)
         Column(
-            Modifier.fillMaxWidth().fillMaxHeight(0.87f).padding(horizontal = 18.dp).imePadding(),
+            Modifier.fillMaxWidth().fillMaxHeight(0.92f).padding(horizontal = 18.dp).imePadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -293,13 +311,13 @@ fun BatchSheet(
                     if (phase == Phase.REPORT) "处理结果" else "批量工具 · ${input.size} 首",
                     Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                 )
-                if (!locked && phase != Phase.REPORT) TextButton(onClick = { close() }) { Text("关闭") }
+                if (!locked && phase != Phase.REPORT) TextButton(onClick = { dismiss() }) { Text("关闭") }
             }
             if (phase == Phase.SETUP) {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     item {
                         if (album == null) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(Operation.FILL, Operation.RENAME).forEach { op ->
                                     FilterChip(
                                         selected = mode == op, onClick = { mode = op },
@@ -389,11 +407,7 @@ fun BatchSheet(
                         onClick = { job?.cancel() }, modifier = Modifier.weight(1f)
                     ) { Text("停止预览") }
                     Phase.REVIEW -> {
-                        OutlinedButton(onClick = {
-                            rows.clear()
-                            selected.clear()
-                            phase = Phase.SETUP
-                        }) { Text("返回") }
+                        OutlinedButton(onClick = ::backToSetup) { Text("返回") }
                         FrostButton(
                             onClick = { confirm = true }, modifier = Modifier.weight(1f),
                             enabled = selected.isNotEmpty()
@@ -408,7 +422,7 @@ fun BatchSheet(
         }
     }
     if (confirm) {
-        AlertDialog(
+        CiyuDialog(
             onDismissRequest = { confirm = false },
             title = { Text("确认${mode.label}？") },
             text = { Text("将修改勾选的 ${selected.size} 首歌曲。已完成的操作不保留历史，失败项会跳过。") },

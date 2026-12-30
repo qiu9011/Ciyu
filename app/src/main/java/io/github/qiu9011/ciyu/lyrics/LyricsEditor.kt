@@ -1,8 +1,10 @@
 package io.github.qiu9011.ciyu.lyrics
 
+import io.github.qiu9011.ciyu.CiyuDialog
 import io.github.qiu9011.ciyu.frost
 import io.github.qiu9011.ciyu.GlassStack
-import io.github.qiu9011.ciyu.PageBackdrop
+import androidx.compose.ui.platform.LocalDensity
+import io.github.qiu9011.ciyu.LocalPageActive
 import io.github.qiu9011.ciyu.liveGlass
 import io.github.qiu9011.ciyu.keyboardVisible
 import android.net.Uri
@@ -19,7 +21,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.selectAll
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -102,14 +103,13 @@ fun LyricsEditor(uri: Uri, lyrics: String, onChange: (String) -> Unit) {
 
 @Composable
 internal fun LyricsEditor(
-    uri: Uri, lyrics: String, onChange: (String) -> Unit, state: LyricSession,
-    navigation: @Composable (PageBackdrop) -> Unit = {}
+    uri: Uri, lyrics: String, onChange: (String) -> Unit, state: LyricSession
 ) {
     key(uri, state) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val contentHeight = if (state.editing) maxHeight else maxOf(maxHeight, 418.dp)
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).height(contentHeight)) {
-                Editor(uri, lyrics, onChange, state, navigation)
+            val compact = maxHeight < 365.dp || LocalDensity.current.fontScale >= 1.45f
+            Column(Modifier.fillMaxSize()) {
+                Editor(uri, lyrics, onChange, state, compact)
             }
         }
     }
@@ -118,9 +118,11 @@ internal fun LyricsEditor(
 @Composable
 private fun Editor(
     uri: Uri, lyrics: String, onChange: (String) -> Unit, state: LyricSession,
-    navigation: @Composable (PageBackdrop) -> Unit
+    compact: Boolean
 ) {
     val player = rememberLyricPlayer(uri, state)
+    val activePage = LocalPageActive.current
+    LaunchedEffect(activePage) { if (!activePage) player.pause() }
     val doc = remember(lyrics) { Lrc.parse(lyrics) }
     val index = state.selected.coerceIn(0, doc.rows.lastIndex.coerceAtLeast(0))
     val cue = doc.rows.getOrNull(index)
@@ -395,7 +397,7 @@ private fun Editor(
                         if (selected && edit != LyricEdit.Time) {
                             IconButton(
                                 onClick = { if (line == null) editLine(i, 0) else finishLine() },
-                                modifier = Modifier.size(40.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(if (line == null) Icons.Rounded.Edit else Icons.Rounded.Check,
                                     if (line == null) "编辑" else "完成编辑", Modifier.size(19.dp), tint = colors.primary)
@@ -412,6 +414,13 @@ private fun Editor(
                 style = MaterialTheme.typography.labelMedium, color = scheme.secondary)
         }
         if (state.editing) return@GlassStack
+        fun undoChange() {
+            if (state.undo.isNotEmpty()) {
+                applyText(state.undo.removeLast(), false)
+                state.canUndo = state.undo.isNotEmpty()
+                marking = false
+            }
+        }
         Row(Modifier.fillMaxWidth().liveGlass(page).horizontalScroll(rememberScrollState()).padding(4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             PlaybackControls(player, Modifier)
@@ -425,6 +434,16 @@ private fun Editor(
                         scope.launch { list.scrollToItem((next - 1).coerceAtLeast(0)) }
                     } else message = "已标记末句"
                 }
+            }
+            if (compact) {
+                ToolAction(if (state.whole) "整首" else "本句") { state.whole = !state.whole }
+                for (delta in listOf(-500L, 500L)) {
+                    ToolAction(if (delta < 0) "提前 0.5 秒" else "延后 0.5 秒",
+                        if (state.whole) timed.isNotEmpty() else cue?.ms != null) {
+                        commit { doc.shift(index, delta, state.whole) }
+                    }
+                }
+                ToolAction("撤销", state.canUndo, ::undoChange)
             }
             ToolAction(if (loop) "停循环" else "循环", cue?.ms != null && player.ready) {
                 loop = !loop
@@ -447,6 +466,7 @@ private fun Editor(
             }
             ToolAction("重置", lyrics != state.baseline) { resetOpen = true }
         }
+        if (compact) return@GlassStack
         Spacer(Modifier.height(6.dp))
         Surface(modifier = Modifier.liveGlass(page, RoundedCornerShape(26.dp)),
             shape = RoundedCornerShape(26.dp), color = Color.Transparent) {
@@ -463,13 +483,7 @@ private fun Editor(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
                         }
                     }
-                    TextButton(enabled = state.canUndo, onClick = {
-                        if (state.undo.isNotEmpty()) {
-                            applyText(state.undo.removeLast(), false)
-                            state.canUndo = state.undo.isNotEmpty()
-                            marking = false
-                        }
-                    }) {
+                    TextButton(enabled = state.canUndo, onClick = ::undoChange) {
                         Text("撤销")
                         Spacer(Modifier.width(4.dp))
                         Icon(Icons.Rounded.Undo, null, Modifier.size(18.dp))
@@ -489,10 +503,9 @@ private fun Editor(
                 }
             }
         }
-        navigation(page)
     }
     if (resetOpen) {
-        AlertDialog(onDismissRequest = { resetOpen = false }, title = { Text("重置歌词？") },
+        CiyuDialog(onDismissRequest = { resetOpen = false }, title = { Text("重置歌词？") },
             text = { Text("恢复到本次校时开始时的歌词和时间。") },
             confirmButton = {
                 TextButton(onClick = {
@@ -516,7 +529,7 @@ private fun Editor(
 }
 
 @Composable
-private fun PlaybackControls(player: LyricPlayer, timeModifier: Modifier) {
+private fun PlaybackControls(player: LyricPlayer, modifier: Modifier) {
     IconButton(onClick = player::toggle, enabled = player.ready, modifier = Modifier.frost(accent = true)) {
         Icon(if (player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             if (player.playing) "暂停" else "播放")
@@ -528,7 +541,7 @@ private fun PlaybackControls(player: LyricPlayer, timeModifier: Modifier) {
     val total = displayTime(player.duration).substringBefore('.')
     val slider = remember { SliderState() }
     SideEffect { slider.value = fraction }
-    Box(timeModifier.padding(horizontal = 6.dp).height(48.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.padding(horizontal = 6.dp).height(48.dp), contentAlignment = Alignment.Center) {
         Text("$elapsed / $total", style = MaterialTheme.typography.labelMedium, maxLines = 1)
         Slider(
             state = slider,

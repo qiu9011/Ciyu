@@ -9,8 +9,11 @@ val fields = linkedMapOf(
     "LYRICIST" to "作词", "COMMENT" to "备注", "QQMUSIC_ID" to "QQ 音乐曲目 ID",
     "NETEASE_ID" to "网易云曲目 ID"
 )
+// Android ICU requires escaping the closing brace as well as the opening one.
+private val renameField = Regex("""\{([A-Za-z][A-Za-z0-9_]*)\}""")
+
 fun fileName(template: String, values: Map<String,String>, original: String): String {
-    val body = Regex("""\{([A-Za-z][A-Za-z0-9_]*)}""").replace(template) {
+    val body = renameField.replace(template) {
         val key=it.groupValues[1].uppercase(Locale.ROOT)
         values[key]?.takeIf(String::isNotBlank) ?: error("缺少 " + (fields[key] ?: key))
     }.map { if(it.code<32 || it in "/\\:*?\"<>|") '_' else it }.joinToString("").trim(' ','.')

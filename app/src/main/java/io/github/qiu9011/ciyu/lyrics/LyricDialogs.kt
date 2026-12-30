@@ -1,6 +1,9 @@
 package io.github.qiu9011.ciyu.lyrics
 
 import io.github.qiu9011.ciyu.FrostButton
+import io.github.qiu9011.ciyu.LocalModalArea
+import io.github.qiu9011.ciyu.PositionDialog
+import io.github.qiu9011.ciyu.keyboardVisible
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -12,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 
 @Composable
@@ -20,8 +22,10 @@ private fun EditorDialog(
     title: String, error: String, dismiss: () -> Unit, submit: () -> Unit,
     block: @Composable ColumnScope.() -> Unit
 ) {
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.imePadding().navigationBarsPadding().padding(12.dp)
+    Dialog(onDismissRequest = dismiss) {
+        PositionDialog()
+        val area = LocalModalArea.current
+        Surface(modifier = Modifier.sizeIn(maxWidth=area?.width ?: 560.dp, maxHeight=area?.height ?: 680.dp).imePadding().navigationBarsPadding().padding(12.dp)
             .widthIn(max = 520.dp).fillMaxWidth().heightIn(max = 640.dp), shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
@@ -60,7 +64,7 @@ internal fun WordDialog(
             submit(aligned.copy(lines = listOf(body) + aligned.lines.drop(1)))
         } catch (e: IllegalArgumentException) { problem = e.message.orEmpty() }
     }) {
-        Text("时间可直接输入秒数。没有字轴时先均分，首字决定整句起点。",
+        if (!keyboardVisible()) Text("时间可直接输入秒数。没有字轴时先均分，首字决定整句起点。",
             style = MaterialTheme.typography.bodySmall)
         LazyColumn(Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(initial) { i, _ ->
@@ -76,8 +80,8 @@ internal fun WordDialog(
                 }
             }
         }
-        PlayLine(player)
-        FilledTonalButton(modifier = Modifier.fillMaxWidth(), enabled = player.ready && initial.isNotEmpty(),
+        if (!keyboardVisible()) PlayLine(player)
+        if (!keyboardVisible()) FilledTonalButton(modifier = Modifier.fillMaxWidth(), enabled = player.ready && initial.isNotEmpty(),
             onClick = {
                 times[cursor] = displayTime(player.now())
                 if (cursor < initial.lastIndex) {

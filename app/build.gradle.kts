@@ -12,8 +12,8 @@ android {
         applicationId="com.xjcheng.musictageditor"
         minSdk=31
         targetSdk=37
-        versionCode=5
-        versionName="0.3.2-alpha"
+        versionCode=6
+        versionName="0.3.3-alpha"
         testInstrumentationRunner="io.github.qiu9011.ciyu.DeviceCheck"
         ndk { abiFilters += listOf("arm64-v8a","x86_64") }
     }
@@ -43,6 +43,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.window:window:1.5.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.documentfile:documentfile:1.1.0")
